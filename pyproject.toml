@@ -1,0 +1,18 @@
+[project]
+name = "komunikator-slack-desktop"
+version = "1.0.0"
+description = "Business team communicator (Slack-like) desktop app — PySide6 + PostgreSQL."
+requires-python = ">=3.11"
+authors = [
+    { name = "Konrad Stefański" },
+    { name = "Filip Tomczyk" },
+    { name = "Damian Osiński" },
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+pythonpath = ["."]
+
+[tool.setuptools]
+packages = ["app"]
