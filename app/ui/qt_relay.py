@@ -19,6 +19,7 @@ class QtBusRelay(QObject):
     workspaces_changed = Signal(list)
     channels_changed = Signal(dict)
     direct_chats_changed = Signal(dict)
+    presence_changed = Signal(dict)
     error = Signal(str)
 
     def __init__(self, bus: EventBus) -> None:
@@ -29,4 +30,5 @@ class QtBusRelay(QObject):
         bus.subscribe(Events.WORKSPACES, self.workspaces_changed.emit)
         bus.subscribe(Events.CHANNELS, self.channels_changed.emit)
         bus.subscribe(Events.DIRECT_CHATS, self.direct_chats_changed.emit)
+        bus.subscribe(Events.PRESENCE, self.presence_changed.emit)
         bus.subscribe(Events.ERROR, self.error.emit)

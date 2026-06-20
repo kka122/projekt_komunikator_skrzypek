@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QCursor
+from PySide6.QtGui import QCursor, QIcon
 from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
@@ -27,7 +27,7 @@ from ..domain.models import Channel, DirectChat, Message, User, Workspace
 from ..realtime.poller import MessagePoller
 from ..services.container import Services
 from .dialogs import AdminUsersDialog, MembersDialog, ProfileDialog, UserPickerDialog
-from .helpers import confirm, make_avatar, show_error
+from .helpers import confirm, make_avatar, show_error, status_dot, status_tooltip
 from .qt_relay import QtBusRelay
 from .widgets import Composer, MessageListView
 
@@ -48,6 +48,7 @@ class MainWindow(QMainWindow):
         self._channel_items: dict[int, QListWidgetItem] = {}
         self._dm_items: dict[int, QListWidgetItem] = {}
         self._messages_by_id: dict[int, Message] = {}
+        self._presence: dict[int, UserStatus] = {}
 
         self.setWindowTitle("Komunikator")
         self.resize(1080, 720)
@@ -59,6 +60,7 @@ class MainWindow(QMainWindow):
         relay.workspaces_changed.connect(self._on_workspaces_changed)
         relay.channels_changed.connect(self._on_channels_changed)
         relay.direct_chats_changed.connect(self._on_direct_chats_changed)
+        relay.presence_changed.connect(self._on_presence)
         relay.error.connect(lambda msg: self.statusBar().showMessage(f"Sync error: {msg}", 5000))
 
     @property
@@ -217,8 +219,11 @@ class MainWindow(QMainWindow):
 
     def _refresh_topbar(self) -> None:
         user = self.actor
-        self.topbar_avatar.setPixmap(make_avatar(user.initials, 32))
+        self.topbar_avatar.setPixmap(make_avatar(user.initials, 32, status=user.status))
         self.topbar_name.setText(f"<b>{user.full_name}</b>  <span style='color:#9aa0aa;'>{user.role.label}</span>")
+        tip = status_tooltip(user.status, user.full_name)
+        self.topbar_avatar.setToolTip(tip)
+        self.topbar_name.setToolTip(tip)
         self.status_combo.blockSignals(True)
         index = self.status_combo.findData(user.status)
         if index >= 0:
@@ -374,6 +379,9 @@ class MainWindow(QMainWindow):
         if unread > 0:
             text += f"     • {unread}"
         item.setText(text)
+        if dm.other_user is not None:
+            item.setIcon(QIcon(status_dot(dm.other_user.status, 12)))
+            item.setToolTip(status_tooltip(dm.other_user.status, dm.other_user.full_name))
 
     def _apply_unreads(self, channel_unreads: dict, dm_unreads: dict) -> None:
         for cid, item in self._channel_items.items():
@@ -635,6 +643,32 @@ class MainWindow(QMainWindow):
     def _on_unread_updated(self, payload: dict) -> None:
         self._apply_unreads(payload.get("channels", {}), payload.get("dms", {}))
 
+    def _on_presence(self, payload: dict) -> None:
+        """Live activity statuses arrived — refresh every avatar dot in place."""
+        # Coerce defensively: enum values must stay UserStatus (need .dot_color).
+        presence = {int(uid): UserStatus(st) for uid, st in payload.get("users", {}).items()}
+        self._presence = presence
+
+        # Our own status (e.g. changed from another instance) → top bar.
+        own = presence.get(self.actor.id)
+        if own is not None and own != self.actor.status:
+            self.actor.status = own
+            self._refresh_topbar()
+
+        # Direct-message rows: update the dot/tooltip without touching the unread badge.
+        for item in self._dm_items.values():
+            dm: DirectChat = item.data(Qt.UserRole)
+            if dm.other_user is None:
+                continue
+            status = presence.get(dm.other_user.id)
+            if status is not None and status != dm.other_user.status:
+                dm.other_user.status = status
+                item.setIcon(QIcon(status_dot(status, 12)))
+                item.setToolTip(status_tooltip(status, dm.other_user.full_name))
+
+        # Message author avatars in the open conversation.
+        self.msg_view.apply_presence(presence)
+
     def _on_workspaces_changed(self, workspaces: list[Workspace]) -> None:
         """Another instance added/renamed/deleted a workspace (or our membership
         changed). Refresh the picker, keeping the active workspace selected."""
@@ -698,12 +732,18 @@ class MainWindow(QMainWindow):
 
     # ---- top bar actions ----------------------------------------------------
     def _on_status_changed(self, index: int) -> None:
-        status = self.status_combo.itemData(index)
-        if status is None:
+        data = self.status_combo.itemData(index)
+        if data is None:
             return
+        # Qt stores the str-subclass enum as a plain str, so coerce it back.
+        status = UserStatus(data)
         try:
             self.services.users.set_status(self.actor, status)
             self.actor.status = status
+            self.topbar_avatar.setPixmap(make_avatar(self.actor.initials, 32, status=status))
+            tip = status_tooltip(status, self.actor.full_name)
+            self.topbar_avatar.setToolTip(tip)
+            self.topbar_name.setToolTip(tip)
         except Exception as exc:
             show_error(self, exc)
 

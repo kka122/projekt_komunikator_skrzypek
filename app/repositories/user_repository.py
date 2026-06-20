@@ -63,6 +63,11 @@ class UserRepository:
         )
         return [User.from_row(r) for r in rows]
 
+    def list_statuses(self) -> dict[int, UserStatus]:
+        """Cheap presence snapshot: every user's id mapped to their status."""
+        rows = self.db.fetchall("SELECT id, status FROM users;")
+        return {r["id"]: UserStatus(r["status"]) for r in rows}
+
     def email_exists(self, email: str, exclude_id: int | None = None) -> bool:
         row = self.db.fetchone(
             """

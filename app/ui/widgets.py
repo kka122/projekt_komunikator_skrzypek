@@ -19,8 +19,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..domain.enums import UserStatus
 from ..domain.models import Message
-from .helpers import format_time, human_size, make_avatar
+from .helpers import format_time, human_size, make_avatar, status_tooltip
 
 
 class MessageWidget(QFrame):
@@ -42,11 +43,16 @@ class MessageWidget(QFrame):
         layout.setContentsMargins(8, 6, 8, 6)
         layout.setSpacing(10)
 
-        avatar = QLabel()
-        avatar.setPixmap(make_avatar(message.author_initials, 38))
-        avatar.setFixedSize(38, 38)
-        avatar.setAlignment(Qt.AlignTop)
-        layout.addWidget(avatar, alignment=Qt.AlignTop)
+        self._author_id = message.author_id
+        self._author_initials = message.author_initials
+        self._author_name = message.author_full_name
+        self._status = message.author_status
+
+        self._avatar = QLabel()
+        self._avatar.setFixedSize(38, 38)
+        self._avatar.setAlignment(Qt.AlignTop)
+        self._header = None  # set below; both carry the presence tooltip
+        layout.addWidget(self._avatar, alignment=Qt.AlignTop)
 
         body_col = QVBoxLayout()
         body_col.setSpacing(2)
@@ -58,7 +64,10 @@ class MessageWidget(QFrame):
             f"<b>{message.author_full_name}</b> "
             f"<span style='color:#9aa0aa;'>{format_time(message.created_at)}{edited}</span>"
         )
+        self._header = header
         body_col.addWidget(header)
+
+        self._render_status()
 
         text = QLabel()
         text.setWordWrap(True)
@@ -78,6 +87,23 @@ class MessageWidget(QFrame):
             row.addWidget(btn)
             row.addStretch(1)
             body_col.addLayout(row)
+
+    @property
+    def author_id(self) -> int:
+        return self._author_id
+
+    def _render_status(self) -> None:
+        self._avatar.setPixmap(make_avatar(self._author_initials, 38, status=self._status))
+        tip = status_tooltip(self._status, self._author_name)
+        self._avatar.setToolTip(tip)
+        if self._header is not None:
+            self._header.setToolTip(tip)
+
+    def set_status(self, status: UserStatus) -> None:
+        if status == self._status:
+            return
+        self._status = status
+        self._render_status()
 
     def _show_menu(self, pos) -> None:
         if not (self._can_edit or self._can_delete):
@@ -111,6 +137,7 @@ class MessageListView(QScrollArea):
         self._is_admin = False
         self._ids: set[int] = set()
         self._widgets: dict[int, MessageWidget] = {}
+        self._presence: dict[int, UserStatus] = {}
 
         self._container = QWidget()
         self._layout = QVBoxLayout(self._container)
@@ -163,8 +190,21 @@ class MessageListView(QScrollArea):
             self._layout.removeWidget(old)
             old.deleteLater()
 
+    def apply_presence(self, presence: dict[int, UserStatus]) -> None:
+        """Refresh every visible author's avatar dot from the latest presence map."""
+        self._presence = presence
+        for widget in self._widgets.values():
+            status = presence.get(widget.author_id)
+            if status is not None:
+                widget.set_status(status)
+
     def _make_widget(self, message: Message) -> "MessageWidget":
         widget = MessageWidget(message, self._current_user_id, self._is_admin)
+        # Newly rendered rows should show live presence, not the status captured
+        # when the message was fetched.
+        live = self._presence.get(message.author_id)
+        if live is not None:
+            widget.set_status(live)
         widget.edit_requested.connect(self.edit_requested)
         widget.delete_requested.connect(self.delete_requested)
         widget.download_requested.connect(self.download_requested)

@@ -41,6 +41,7 @@ class Services:
         # repositories used directly by the realtime poller
         self.read_states = read_states
         self.messages = messages
+        self.user_repo = users
         self.workspace_repo = workspaces
         self.channel_repo = channels
         self.direct_chat_repo = direct_chats

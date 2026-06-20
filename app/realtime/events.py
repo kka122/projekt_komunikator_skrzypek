@@ -20,6 +20,7 @@ class Events:
     WORKSPACES = "workspaces"  # payload: list[Workspace] the user belongs to
     CHANNELS = "channels"      # payload: {"workspace_id": int, "channels": list[Channel]}
     DIRECT_CHATS = "direct_chats"  # payload: {"workspace_id": int, "direct_chats": list[DirectChat]}
+    PRESENCE = "presence"      # payload: {"users": {user_id: UserStatus}} — live activity statuses
     ERROR = "error"            # payload: str
 
 

@@ -46,6 +46,7 @@ class MessagePoller:
         self._ws_sig = None
         self._ch_sig = None
         self._dm_sig = None
+        self._presence_sig = None
 
     # ---- configuration (called from the GUI thread) -------------------------
     def configure(self, user_id: int, workspace_id: int | None) -> None:
@@ -135,6 +136,9 @@ class MessagePoller:
                 },
             )
 
+        # Live activity statuses (presence) for every user — drives avatar dots.
+        self._sync_presence()
+
         # Workspace + channel + DM lists can change from any instance.
         self._sync_workspaces(user_id)
         if workspace_id is not None:
@@ -181,6 +185,20 @@ class MessagePoller:
             self.bus.publish(
                 Events.DIRECT_CHATS, {"workspace_id": workspace_id, "direct_chats": list(dms)}
             )
+
+    def _sync_presence(self) -> None:
+        """Publish every user's activity status when any of them changes, so all
+        avatar dots (sidebar, messages, top bar) update live across instances."""
+        try:
+            statuses = self.services.user_repo.list_statuses()
+        except Exception as exc:
+            self.bus.publish(Events.ERROR, str(exc))
+            return
+        signature = tuple(sorted((uid, s.value) for uid, s in statuses.items()))
+        if self._changed("_presence_sig", signature):
+            # Wrap under a string key: a Qt Signal(dict) marshals the top-level
+            # dict as a QVariantMap, which requires string keys (ours are ints).
+            self.bus.publish(Events.PRESENCE, {"users": statuses})
 
     def _changed(self, attr: str, signature) -> bool:
         """Atomically compare-and-store a list signature; True if it changed."""

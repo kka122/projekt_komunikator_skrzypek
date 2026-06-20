@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 from ..domain.enums import Role
 from ..domain.models import User
 from ..services.container import Services
-from .helpers import confirm, show_error
+from .helpers import confirm, show_error, status_tooltip
 
 
 class UserPickerDialog(QDialog):
@@ -75,6 +75,7 @@ class UserPickerDialog(QDialog):
         for user in self._results:
             item = QListWidgetItem(f"{user.full_name}  ·  {user.email}")
             item.setData(Qt.UserRole, user)
+            item.setToolTip(status_tooltip(user.status, user.full_name))
             self.list.addItem(item)
 
     def _accept(self) -> None:
@@ -126,6 +127,7 @@ class MembersDialog(QDialog):
             suffix = "  (owner)" if user.id == self.workspace.created_by_id else ""
             item = QListWidgetItem(f"{user.full_name}  ·  {user.email}{suffix}")
             item.setData(Qt.UserRole, user)
+            item.setToolTip(status_tooltip(user.status, user.full_name))
             self.list.addItem(item)
 
     def _add(self) -> None:
